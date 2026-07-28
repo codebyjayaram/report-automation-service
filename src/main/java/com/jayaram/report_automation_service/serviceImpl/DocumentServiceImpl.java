@@ -40,8 +40,8 @@ public class DocumentServiceImpl implements DocumentService  {
     @Value("${document.expense.api-timeout-seconds:10}")
     private long expenseApiTimeoutSeconds;
 
-    public DocumentServiceImpl(WebClient webClient, ExpensePdfService expensePdfService) {
-        this.webClient = webClient;
+    public DocumentServiceImpl(WebClient.Builder webClientBuilder, ExpensePdfService expensePdfService) {
+        this.webClient = webClientBuilder.build();
         this.expensePdfService = expensePdfService;
     }
 

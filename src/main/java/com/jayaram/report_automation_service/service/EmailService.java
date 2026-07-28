@@ -1,8 +1,8 @@
 package com.jayaram.report_automation_service.service;
 
-import com.jayaram.report_automation_service.dto.SendExpenseDetailsEmailRequest;
+import com.jayaram.report_automation_service.model.EmailEventEntity;
 
 public interface EmailService {
 
-    String sendEmailForExpenseDetails(SendExpenseDetailsEmailRequest request, String authorizationHeader);
+    String sendEmail(EmailEventEntity event);
 }

@@ -1,6 +1,50 @@
 spring:
   application:
     name: report-automation-service
+  cloud:
+    discovery:
+      enabled: true
+  datasource:
+    url: jdbc:mysql://localhost:3306/personalhubmgmt?allowPublicKeyRetrieval=true&useSSL=false
+    username: root
+    password: admin
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: report-automation-email-consumer
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring:
+          deserializer:
+            key:
+              delegate:
+                class: org.apache.kafka.common.serialization.StringDeserializer
+            value:
+              delegate:
+                class: org.springframework.kafka.support.serializer.JsonDeserializer
+        spring.json.trusted.packages: com.jayaram.report_automation_service.model
+        spring.json.value.default.type: com.jayaram.report_automation_service.model.EmailEventEntity
+        spring.json.use.type.headers: false
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.add.type.headers: false
+    listener:
+      missing-topics-fatal: false
+      ack-mode: record
+      concurrency: 1
+    template:
+      default-topic: report-automation.email
 
   mail:
     host: smtp.gmail.com
@@ -14,6 +58,15 @@ spring:
           starttls:
             enable: true
 
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka
+    register-with-eureka: true
+    fetch-registry: true
+  instance:
+    prefer-ip-address: true
+
 server:
   port: 8089
   servlet:
@@ -21,7 +74,7 @@ server:
 
 document:
   expense:
-    details-url: http://localhost:8086/expenseservice/api/v1/expense-reports/details
+    details-url: http://spendwise-service/expenseservice/api/v1/expense-reports/details
     api-timeout-seconds: 10
 
 app:

@@ -1,12 +1,9 @@
 package com.jayaram.report_automation_service.serviceImpl;
 
-import com.jayaram.report_automation_service.dto.SendExpenseDetailsEmailRequest;
 import com.jayaram.report_automation_service.exception.EmailSendException;
 import com.jayaram.report_automation_service.exception.PdfGenerationException;
-import com.jayaram.report_automation_service.security.AuthenticatedUserPrincipal;
+import com.jayaram.report_automation_service.model.EmailEventEntity;
 import com.jayaram.report_automation_service.service.DocumentService;
-import org.springframework.stereotype.Service;
-
 import com.jayaram.report_automation_service.service.EmailService;
 import jakarta.mail.MessagingException;
 import java.nio.charset.StandardCharsets;
@@ -21,9 +18,8 @@ import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.javamail.MimeMessageHelper;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -43,29 +39,26 @@ public class EmailServiceImpl implements EmailService {
     }
 
     @Override
-    public String sendEmailForExpenseDetails(SendExpenseDetailsEmailRequest request, String authorizationHeader) {
-        validateDateRange(request.getStartDate(), request.getEndDate());
+    public String sendEmail(EmailEventEntity event) {
+        validateEvent(event);
 
-        String toEmail = resolveAuthenticatedEmail();
-
-        Long userId = request.getUserId();
-        LocalDate startDate = request.getStartDate();
-        LocalDate endDate = request.getEndDate();
-
+        Long userId = event.getUserId();
+        LocalDate startDate = event.getStartDate();
+        LocalDate endDate = event.getEndDate();
+        String toEmail = event.getRecipient().trim();
+        String subject = StringUtils.hasText(event.getSubject())
+                ? event.getSubject()
+                : "Expense Report (" + startDate + " to " + endDate + ")";
+        String body = StringUtils.hasText(event.getBody())
+                ? event.getBody()
+                : "Please find attached your expense report PDF.";
         String attachmentFileName = "expense-report-" + userId + "-" + startDate + "-to-" + endDate + ".pdf";
-        String subject = (request.getSubject() == null || request.getSubject().isBlank())
-                ? "Expense Report (" + startDate + " to " + endDate + ")"
-                : request.getSubject();
-        String body = (request.getBody() == null || request.getBody().isBlank())
-                ? "Please find attached your expense report PDF."
-                : request.getBody();
 
-        log.info("Sending expense report email: to={}, userId={}, startDate={}, endDate={}", toEmail, userId,
-                startDate, endDate);
+        log.info("Sending email for eventId={}, recipient={}, userId={}", event.getEventId(), toEmail, userId);
 
         byte[] pdf;
         try {
-            pdf = documentService.generateExpenseReportPdf(userId, startDate, endDate, authorizationHeader);
+            pdf = documentService.generateExpenseReportPdf(userId, startDate, endDate, event.getAuthorizationHeader());
         } catch (ResponseStatusException ex) {
             throw ex;
         } catch (RuntimeException ex) {
@@ -79,79 +72,52 @@ public class EmailServiceImpl implements EmailService {
         try {
             var mimeMessage = mailSender.createMimeMessage();
             var helper = new MimeMessageHelper(mimeMessage, true, StandardCharsets.UTF_8.name());
-
-            String resolvedFrom = resolveFromAddress()
-                    .orElseThrow(() -> new ResponseStatusException(
-                            org.springframework.http.HttpStatus.BAD_REQUEST,
-                            "Email 'from' address not configured. Set app.email.from or spring.mail.username."
-                    ));
-            helper.setFrom(resolvedFrom);
+            helper.setFrom(resolveFromAddress().orElseThrow(() -> new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Email 'from' address not configured. Set app.email.from or spring.mail.username."
+            )));
             helper.setTo(toEmail);
             helper.setSubject(subject);
             helper.setText(body, false);
             helper.addAttachment(attachmentFileName, new ByteArrayResource(pdf), "application/pdf");
 
             mailSender.send(mimeMessage);
-            log.info("Expense report email sent: to={}, attachment={}, pdfBytes={}", toEmail,
-                    attachmentFileName, pdf.length);
+            log.info("Email sent successfully: eventId={}, recipient={}, attachment={}",
+                    event.getEventId(), toEmail, attachmentFileName);
             return toEmail;
         } catch (MailException | MessagingException ex) {
             throw new EmailSendException("Failed to send email", ex);
         }
     }
 
-    private String resolveAuthenticatedEmail() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated()) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unauthenticated");
-        }
-
-        Object principal = authentication.getPrincipal();
-        if (principal instanceof AuthenticatedUserPrincipal userPrincipal) {
-            String email = userPrincipal.getEmail();
-            if (email != null && !email.isBlank()) {
-                return email.trim();
-            }
-        }
-
-        if (principal instanceof UserDetails userDetails) {
-            String username = userDetails.getUsername();
-            if (username != null && username.contains("@")) {
-                return username.trim();
-            }
-        }
-
-        if (principal instanceof String text && text.contains("@")) {
-            return text.trim();
-        }
-
-        String name = authentication.getName();
-        if (name != null && name.contains("@")) {
-            return name.trim();
-        }
-
-        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authenticated user email not available in token");
-    }
-
     private Optional<String> resolveFromAddress() {
-        if (fromAddress != null && !fromAddress.isBlank()) {
+        if (StringUtils.hasText(fromAddress)) {
             return Optional.of(fromAddress.trim());
         }
-        if (mailSender instanceof JavaMailSenderImpl impl) {
-            String username = impl.getUsername();
-            if (username != null && !username.isBlank()) {
-                return Optional.of(username.trim());
-            }
+        if (mailSender instanceof JavaMailSenderImpl impl && StringUtils.hasText(impl.getUsername())) {
+            return Optional.of(impl.getUsername().trim());
         }
         return Optional.empty();
     }
 
-    private void validateDateRange(LocalDate startDate, LocalDate endDate) {
-        if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
-            throw new ResponseStatusException(
-                    org.springframework.http.HttpStatus.BAD_REQUEST,
-                    "startDate must be before or equal to endDate"
-            );
+    private void validateEvent(EmailEventEntity event) {
+        if (event == null) {
+            throw new IllegalArgumentException("Email event must not be null");
+        }
+        if (!StringUtils.hasText(event.getRecipient())) {
+            throw new IllegalArgumentException("Email recipient must not be blank");
+        }
+        if (event.getUserId() == null) {
+            throw new IllegalArgumentException("Email event userId must not be null");
+        }
+        if (event.getStartDate() == null || event.getEndDate() == null) {
+            throw new IllegalArgumentException("Email event startDate and endDate must not be null");
+        }
+        if (event.getStartDate().isAfter(event.getEndDate())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "startDate must be before or equal to endDate");
+        }
+        if (!StringUtils.hasText(event.getAuthorizationHeader())) {
+            throw new IllegalArgumentException("Authorization header must not be blank");
         }
     }
 }
