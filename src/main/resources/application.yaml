@@ -58,6 +58,16 @@ spring:
           starttls:
             enable: true
 
+logging:
+  file:
+    path: ${LOG_PATH:${LOG_BASE_PATH:./logs}}
+  level:
+    root: INFO
+    org.springframework: WARN
+    org.hibernate: WARN
+    org.apache.kafka: INFO
+    com.jayaram: DEBUG
+
 eureka:
   client:
     service-url:
@@ -78,6 +88,9 @@ document:
     api-timeout-seconds: 10
 
 app:
+  encryption:
+    enabled: ${WEALTHTRACKER_ENCRYPTION_ENABLED:false}
+    key: ${WEALTHTRACKER_ENCRYPTION_KEY:}
   cors:
     allowed-origins: "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173"
   email:
